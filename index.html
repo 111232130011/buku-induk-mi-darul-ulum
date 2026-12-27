@@ -512,6 +512,8 @@
           <option value="P">Perempuan</option>
         </select>
         <button class="btn btn-gold" onclick="openStudentModal()">+ Tambah</button>
+        <button class="btn btn-outline" onclick="openModal('importModal')">⬆ Import CSV</button>
+        <button class="btn btn-outline" onclick="downloadTemplateCSV()">📄 Template CSV</button>
       </div>
 
       <div class="table-wrap">
@@ -738,6 +740,34 @@
       <button class="btn btn-danger" id="btnDeleteInside" style="margin-right:auto;display:none;" onclick="deleteCurrentStudent()">Hapus Siswa</button>
       <button class="btn btn-outline" onclick="closeModal('studentModal')">Batal</button>
       <button class="btn" onclick="saveStudent()">Simpan Data</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL IMPORT CSV -->
+<div id="importModal" class="modal-backdrop">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-header">
+      <h3 style="margin:0;color:var(--primary);">Import Data Siswa (CSV)</h3>
+      <button class="btn btn-outline btn-sm" onclick="closeModal('importModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:0.9rem;color:var(--muted);margin-top:0;">
+        Unggah file <b>.csv</b> berisi data siswa. Gunakan tombol <b>Template CSV</b> agar urutan kolomnya sesuai dan mudah diisi lewat Microsoft Excel.
+      </p>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label>Pilih File CSV</label>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" />
+      </div>
+      <div style="font-size:0.8rem;color:var(--muted);background:#f8fafc;padding:10px;border-radius:8px;border:1px solid #e2e8f0;">
+        <b>Urutan Kolom CSV:</b><br>
+        No Induk, NISN, NIK, Nama, Kelas, JK (L/P), Status, Tempat Lahir, Tgl Lahir (YYYY-MM-DD), Ayah, Ibu, Wali, Telepon, Alamat
+      </div>
+      <div id="importPreview" style="margin-top:12px;font-size:0.85rem;font-weight:600;color:var(--primary);"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('importModal')">Batal</button>
+      <button class="btn" onclick="processImportCSV()">Mulai Import</button>
     </div>
   </div>
 </div>
@@ -1181,6 +1211,104 @@ function printStudent(id) {
     </div>
   `;
   window.print();
+}
+
+// === FITUR IMPORT CSV ===
+function downloadTemplateCSV() {
+  const head = [
+    "No Induk","NISN","NIK","Nama","Kelas","JK",
+    "Status","Tempat Lahir","Tgl Lahir","Ayah","Ibu","Wali","Telepon","Alamat"
+  ];
+  const sample = [
+    "26001","0123456789","3213010101150001","CONTOH SISWA","1","L",
+    "Aktif","Subang","2019-05-12","Nama Ayah","Nama Ibu","","08123456789","Kp. Contoh"
+  ];
+  const csv = [head, sample].map(r => r.map(v => `"${v}"`).join(",")).join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "template-import-siswa.csv";
+  a.click();
+}
+
+function parseCSVLine(line, delimiter = ",") {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { current += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === delimiter && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function processImportCSV() {
+  const fileInput = document.getElementById("csvFileInput");
+  const file = fileInput.files[0];
+  if (!file) {
+    alert("Silakan pilih file CSV terlebih dahulu!");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result.replace(/^\uFEFF/, "");
+    const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
+    if (lines.length < 2) {
+      alert("File CSV kosong atau hanya berisi header.");
+      return;
+    }
+
+    // Deteksi pemisah otomatis (koma atau titik koma dari Excel Indonesia)
+    const delimiter = lines[0].includes(";") ? ";" : ",";
+    let added = 0;
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = parseCSVLine(lines[i], delimiter);
+      const nama = (cols[3] || "").trim();
+      if (!nama) continue;
+
+      const jkRaw = (cols[5] || "L").toUpperCase();
+      const jk = (jkRaw.startsWith("P")) ? "P" : "L";
+
+      students.push({
+        id: "S" + Date.now() + "_" + i,
+        no_induk: cols[0] || "",
+        nisn: cols[1] || "",
+        nik: cols[2] || "",
+        nama,
+        kelas: cols[4] || "1",
+        jk,
+        status: cols[6] || "Aktif",
+        tempat_lahir: cols[7] || "",
+        tgl_lahir: cols[8] || "",
+        ayah: cols[9] || "",
+        ibu: cols[10] || "",
+        wali: cols[11] || "",
+        telepon: cols[12] || "",
+        alamat: cols[13] || "",
+        nilai: defaultNilai()
+      });
+      added++;
+    }
+
+    saveLocal();
+    renderAll();
+    pushToSheet();
+    fileInput.value = "";
+    closeModal("importModal");
+    alert(`Berhasil mengimpor ${added} data siswa!`);
+  };
+  reader.readAsText(file, "UTF-8");
 }
 
 // Inisialisasi
