@@ -877,7 +877,8 @@ function defaultNilai() {
 }
 
 function getLatestRata(s) {
-  const list = (s.nilai || []).filter(n => n.rata !== "" && n.rata != null);
+  if (!Array.isArray(s.nilai)) return "-";
+  const list = s.nilai.filter(n => n && n.rata !== "" && n.rata != null);
   return list.length ? list[list.length - 1].rata : "-";
 }
 
